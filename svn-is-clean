@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+
+# svn-is-clean
+# Return codes:
+#   0 = clean
+#   1 = dirty
+#   2 = not a subversion repository (or bad usage)
+
+print_help() {
+    cat <<'EOF'
+Usage: svn-is-clean [-h|--help|-q] [DIRECTORY]
+
+Checks whether a Subversion working copy is "clean" (i.e., `svn status` returns nothing).
+
+Options:
+  -h, --help   Show this help message and exit with code 0
+  -q           Quiet mode; print nothing (use return code only)
+
+Arguments:
+  DIRECTORY    Directory to check (default: current directory)
+
+Return codes:
+  0  Subversion repository is clean
+  1  Subversion repository is dirty
+  2  Not a subversion repository (or invalid usage)
+EOF
+}
+
+quiet=0
+dir=""
+
+while [ $# -gt 0 ]
+do
+    case "$1" in
+        -h|--help)
+            print_help
+            exit 0
+            ;;
+        -q)
+            quiet=1
+            shift
+            ;;
+        --)
+            shift
+            break
+            ;;
+        -*)
+            if [ "$quiet" -eq 0 ]
+            then
+                echo "Unknown option: $1" >&2
+                echo "Try: svn-is-clean --help" >&2
+            fi
+            exit 2
+            ;;
+        *)
+            if [ -z "$dir" ]
+            then
+                dir="$1"
+                shift
+            else
+                if [ "$quiet" -eq 0 ]
+                then
+                    echo "Too many arguments." >&2
+                    echo "Try: svn-is-clean --help" >&2
+                fi
+                exit 2
+            fi
+            ;;
+    esac
+done
+
+if [ -z "$dir" ]
+then
+    dir="."
+fi
+
+if [ ! -d "$dir" ]
+then
+    if [ "$quiet" -eq 0 ]
+    then
+        echo "Not a directory: $dir" >&2
+    fi
+    exit 2
+fi
+
+# Check if it's a working copy
+if ! svn info "$dir" >/dev/null 2>&1
+then
+    if [ "$quiet" -eq 0 ]
+    then
+        echo "Not a subversion repository"
+    fi
+    exit 2
+fi
+
+# Clean means: svn status returns nothing at all
+status_output="$(svn status "$dir" 2>/dev/null)"
+
+if [ -z "$status_output" ]
+then
+    if [ "$quiet" -eq 0 ]
+    then
+        echo "Subversion repository is clean"
+    fi
+    exit 0
+fi
+
+if [ "$quiet" -eq 0 ]
+then
+    echo "Subversion repository is dirty"
+fi
+exit 1
+

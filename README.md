@@ -32,6 +32,9 @@ Synchronizes a working copy with its corresponding repository source.
 ### `svn-tag`
 Creates tags without requiring extra metadata parameters.
 
+### `svn-is-clean`
+Indicates if a subversion repository is clean.
+
 ---
 
 ## Installation
@@ -64,6 +67,10 @@ svn-list
 - Standard repository layout (`trunk/`, `branches/`, `tags/`)
 
 ---
+
+## Subversion vs. GIT
+
+See the file SVN-vs-GIT.md for a comparison of Subversion and GIT.
 
 ## Acknowledgment
 
