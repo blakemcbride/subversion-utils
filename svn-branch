@@ -151,9 +151,10 @@ if (( CREATE )); then
   DEST="${BRANCHES_URL}/${NEWBR}"
   svn info "$DEST" &>/dev/null && die "Branch '$NEWBR' already exists."
   require_clean_wc
-  svn copy "$WC_URL" "$DEST" -m "Create branch $NEWBR" || die "svn copy failed."
+  WC_REV=$(svn info --show-item revision "$WC_PATH") || die "Unable to determine current working-copy revision."
+  svn copy -r "$WC_REV" "$WC_URL" "$DEST" -m "Create branch $NEWBR from r$WC_REV"     || die "svn copy failed."
   svn switch "$DEST" "$WC_PATH" || die "svn switch failed."
-  echo "✅  Created and switched to '$NEWBR'."
+  echo "✅  Created branch '$NEWBR' from r$WC_REV and switched to it."
   exit 0
 fi
 
