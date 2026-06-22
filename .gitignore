@@ -1,0 +1,13 @@
+# Compiled tool binaries (built from the matching .c via `make`)
+/svn-branch
+/svn-diff
+/svn-is-clean
+/svn-list
+/svn-log
+/svn-new
+/svn-sync
+/svn-tag
+
+# Object files / Windows executables
+*.o
+*.exe
