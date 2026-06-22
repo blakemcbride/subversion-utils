@@ -27,10 +27,16 @@ needs to be present at run time.
 
 ### Windows
 
-Build the same sources with MinGW-w64:
+With **MinGW-w64** (GNU make):
 
 ```bash
 make CC=x86_64-w64-mingw32-gcc
+```
+
+With **MSVC**, from a *Developer Command Prompt for VS*, using `nmake`:
+
+```bat
+nmake /f Makefile.msvc
 ```
 
 (The Windows process-spawning path in `utils.c` compiles under MinGW-w64 / MSVC
@@ -109,5 +115,6 @@ See the file `SVN-vs-GIT.md` for a comparison of Subversion and GIT.
 
 ## Acknowledgment
 
-These utilities were created and enhanced by Blake McBride, originally as Bash
-scripts and later ported to portable C.
+These utilities were created and enhanced by Blake McBride — originally as Bash
+scripts (with the assistance of ChatGPT) and later ported to portable C (with the
+assistance of Claude Code).

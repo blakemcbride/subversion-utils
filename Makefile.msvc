@@ -1,0 +1,42 @@
+# Makefile.msvc — build the Subversion utilities with Microsoft MSVC (nmake).
+#
+# Run from a "Developer Command Prompt for VS" (so cl.exe is on PATH):
+#
+#     nmake /f Makefile.msvc                          build all svn-*.exe
+#     nmake /f Makefile.msvc clean
+#     nmake /f Makefile.msvc install BINDIR=C:\tools\bin
+#
+# Each tool is <tool>.c compiled and linked with the shared utils.c.
+# (GNU make users on Linux/macOS/MinGW use the plain `Makefile` instead.)
+
+CC     = cl
+
+# /O2  optimize
+# /W3  warning level
+# /MT  static C runtime  -> self-contained .exe, no VC++ runtime DLL to ship
+# /D_CRT_SECURE_NO_WARNINGS  quiet C4996 for standard C calls (e.g. strtok)
+CFLAGS = /nologo /O2 /W3 /MT /D_CRT_SECURE_NO_WARNINGS
+
+# Override on the command line, e.g.  nmake /f Makefile.msvc install BINDIR=C:\tools\bin
+BINDIR = C:\Program Files\svn-utils\bin
+
+TOOLS = svn-branch.exe svn-diff.exe svn-is-clean.exe svn-list.exe \
+        svn-log.exe svn-new.exe svn-sync.exe svn-tag.exe
+
+COMMON = utils.c utils.h
+
+all: $(TOOLS)
+
+# Inference rule: build <name>.exe from <name>.c linked with utils.c.
+.c.exe:
+	$(CC) $(CFLAGS) /Fe:$@ $*.c utils.c
+
+# A change to the shared layer rebuilds every tool.
+$(TOOLS): $(COMMON)
+
+install: all
+	@if not exist "$(BINDIR)" mkdir "$(BINDIR)"
+	copy /Y svn-*.exe "$(BINDIR)"
+
+clean:
+	-del /Q *.obj *.exe 2>nul

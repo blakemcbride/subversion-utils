@@ -10,4 +10,5 @@
 
 # Object files / Windows executables
 *.o
+*.obj
 *.exe
