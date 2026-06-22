@@ -241,6 +241,20 @@ static char *build_cmdline(char *const argv[]) {
     return sb.p ? sb.p : xstrdup("");
 }
 
+/* Resolve a bare program name (e.g. "svn") to its full path on PATH.
+ *
+ * CreateProcess with a NULL application name does not search PATH or apply
+ * PATHEXT the way a shell does, so a bare "svn" yields ERROR_FILE_NOT_FOUND.
+ * SearchPath honours PATH and appends ".exe" when no extension is present.
+ * Returns a pointer to a static buffer, or NULL to let CreateProcess try the
+ * command line's first token unchanged (e.g. when an explicit path is given). */
+static const char *resolve_prog(const char *prog) {
+    static char full[1024];
+    if (strpbrk(prog, "\\/:")) return prog;          /* already a path */
+    DWORD n = SearchPathA(NULL, prog, ".exe", (DWORD)sizeof full, full, NULL);
+    return (n > 0 && n < sizeof full) ? full : NULL;
+}
+
 static int win_spawn(char *const argv[], int silence_out, int silence_err, char **capture) {
     char *cmd = build_cmdline(argv);
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
@@ -267,9 +281,11 @@ static int win_spawn(char *const argv[], int silence_out, int silence_err, char 
     if (silence_err && nul != INVALID_HANDLE_VALUE)
         si.hStdError = nul;
 
+    const char *app = resolve_prog(argv[0]);
     PROCESS_INFORMATION pi;
-    if (!CreateProcessA(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi))
-        die("CreateProcess failed (error %lu)", (unsigned long)GetLastError());
+    if (!CreateProcessA(app, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi))
+        die("could not run '%s' (CreateProcess error %lu)",
+            argv[0], (unsigned long)GetLastError());
     if (wr) CloseHandle(wr);  /* parent never writes the pipe */
 
     if (capture) {
