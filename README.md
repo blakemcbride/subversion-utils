@@ -97,6 +97,9 @@ Report whether a working copy is clean. Return codes: `0` clean, `1` dirty,
 - Subversion client (`svn`)
 - Standard repository layout (`trunk/`, `branches/`, `tags/`)
 
+See platform-specific instructions for installing the `svn` client:
+[Linux](Linux.md) · [macOS](MACOS.md) · [Windows](Windows.md).
+
 ---
 
 ## Source Layout
