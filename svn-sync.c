@@ -32,12 +32,17 @@ static const char *USAGE =
 /* Whitespace-delimited second field of a line (like awk $2), or NULL. */
 static char *field2(const char *line) {
     const char *p = line;
-    while (*p == ' ' || *p == '\t') p++;
-    while (*p && *p != ' ' && *p != '\t') p++;   /* skip field 1 */
-    while (*p == ' ' || *p == '\t') p++;
-    if (!*p) return NULL;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    while (*p && *p != ' ' && *p != '\t')
+        p++;   /* skip field 1 */
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if (!*p)
+        return NULL;
     const char *s = p;
-    while (*p && *p != ' ' && *p != '\t') p++;
+    while (*p && *p != ' ' && *p != '\t')
+        p++;
     size_t n = (size_t)(p - s);
     char *r = xmalloc(n + 1);
     memcpy(r, s, n);
@@ -73,7 +78,8 @@ int main(int argc, char **argv) {
         for (int i = 0; i < n; i++) {
             if (lines[i][0] == '?') {
                 char *f = field2(lines[i]);
-                if (f) printf("  %s\n", f);
+                if (f)
+                    printf("  %s\n", f);
             }
         }
     } else {
@@ -96,20 +102,23 @@ int main(int argc, char **argv) {
     for (int i = 0; i < n; i++) {
         if (lines[i][0] == '!') {
             char *f = field2(lines[i]);
-            if (f) missing[nm++] = f;
+            if (f)
+                missing[nm++] = f;
         }
     }
 
     if (nm > 0) {
         if (dry_run) {
             printf("Would delete:\n");
-            for (int i = 0; i < nm; i++) printf("  %s\n", missing[i]);
+            for (int i = 0; i < nm; i++)
+                printf("  %s\n", missing[i]);
         } else {
             char **av = xmalloc(sizeof(char *) * (nm + 3));
             int k = 0;
             av[k++] = "svn";
             av[k++] = "delete";
-            for (int i = 0; i < nm; i++) av[k++] = missing[i];
+            for (int i = 0; i < nm; i++)
+                av[k++] = missing[i];
             av[k] = NULL;
             proc_run(av);
         }

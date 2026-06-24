@@ -39,7 +39,10 @@ int main(int argc, char **argv) {
             fputs(USAGE, stdout);
             return 0;
         } else if (!strcmp(a, "-m")) {
-            if (i + 1 >= argc) { fputs(USAGE, stdout); return 1; }
+            if (i + 1 >= argc) {
+                fputs(USAGE, stdout);
+                return 1;
+            }
             log_msg = argv[++i];
         } else if (a[0] == '-' && a[1] == 'm' && a[2] != '\0') {
             log_msg = a + 2;                       /* -mMSG */
@@ -58,7 +61,10 @@ int main(int argc, char **argv) {
         }
     }
 
-    if (!base) { fputs(USAGE, stdout); return 1; }
+    if (!base) {
+        fputs(USAGE, stdout);
+        return 1;
+    }
 
     char *trunk_url    = str_fmt("%s/trunk", base);
     char *branches_url = str_fmt("%s/branches", base);
@@ -79,7 +85,8 @@ int main(int argc, char **argv) {
         char *av[] = { "svn", "mkdir", "--parents",
                        trunk_url, branches_url, tags_url,
                        "-m", (char *)log_msg, NULL };
-        if (proc_run(av)) die("svn mkdir failed.");
+        if (proc_run(av))
+            die("svn mkdir failed.");
     }
 
     printf("✅  Done.\n");

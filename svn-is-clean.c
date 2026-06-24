@@ -63,17 +63,20 @@ int main(int argc, char **argv) {
         }
     }
 
-    if (!dir) dir = ".";
+    if (!dir)
+        dir = ".";
 
     if (!is_dir(dir)) {
-        if (!quiet) fprintf(stderr, "Not a directory: %s\n", dir);
+        if (!quiet)
+            fprintf(stderr, "Not a directory: %s\n", dir);
         return 2;
     }
 
     {
         char *av[] = { "svn", "info", (char *)dir, NULL };
         if (!proc_succeeds(av)) {
-            if (!quiet) printf("Not a subversion repository\n");
+            if (!quiet)
+                printf("Not a subversion repository\n");
             return 2;
         }
     }
@@ -85,9 +88,11 @@ int main(int argc, char **argv) {
     }
 
     if (status[0] == '\0') {
-        if (!quiet) printf("Subversion repository is clean\n");
+        if (!quiet)
+            printf("Subversion repository is clean\n");
         return 0;
     }
-    if (!quiet) printf("Subversion repository is dirty\n");
+    if (!quiet)
+        printf("Subversion repository is dirty\n");
     return 1;
 }

@@ -4,7 +4,7 @@
  * This is the ONE file that knows about the operating system. Everything
  * platform-specific is confined to the #ifdef _WIN32 / #else block near the
  * bottom (process spawning, the UTF-8 console, getcwd, is_dir, paging). The
- * command programs (svn-branch.c, svn-tag.c, …) include only utils.h and
+ * command programs (svn-branch.c, svn-diff.c, …) include only utils.h and
  * contain no platform code.
  *
  * Compile-tested: the POSIX path (Linux/macOS) with cc -Wall -Wextra. The
@@ -53,13 +53,15 @@ void die(const char *fmt, ...) {
 
 void *xmalloc(size_t n) {
     void *p = malloc(n ? n : 1);
-    if (!p) die("out of memory");
+    if (!p)
+        die("out of memory");
     return p;
 }
 
 void *xrealloc(void *p, size_t n) {
     void *q = realloc(p, n ? n : 1);
-    if (!q) die("out of memory");
+    if (!q)
+        die("out of memory");
     return q;
 }
 
@@ -80,7 +82,8 @@ char *str_fmt(const char *fmt, ...) {
     va_copy(ap2, ap);
     int n = vsnprintf(NULL, 0, fmt, ap);
     va_end(ap);
-    if (n < 0) die("vsnprintf failed");
+    if (n < 0)
+        die("vsnprintf failed");
     char *s = xmalloc((size_t)n + 1);
     vsnprintf(s, (size_t)n + 1, fmt, ap2);
     va_end(ap2);
@@ -116,7 +119,8 @@ char **str_split_lines(const char *s, int *n_out) {
     char **arr = xmalloc(sizeof(char *) * cap);
     for (char *tok = strtok(dup, "\n"); tok; tok = strtok(NULL, "\n")) {
         size_t L = strlen(tok);
-        while (L > 0 && tok[L - 1] == '\r') tok[--L] = '\0';
+        while (L > 0 && tok[L - 1] == '\r')
+            tok[--L] = '\0';
         if (n == cap) {
             cap *= 2;
             arr = xrealloc(arr, sizeof(char *) * cap);
@@ -136,7 +140,8 @@ int path_has_component(const char *url, const char *comp) {
     size_t cl = strlen(comp);
     for (const char *p = strstr(url, comp); p; p = strstr(p + 1, comp)) {
         char after = p[cl];
-        if (after == '/' || after == '\0') return 1;
+        if (after == '/' || after == '\0')
+            return 1;
     }
     return 0;
 }
@@ -147,11 +152,13 @@ char *path_component_after(const char *url, const char *comp) {
     const char *p = strstr(url, needle);
     size_t skip = strlen(needle);
     free(needle);
-    if (!p) return NULL;
+    if (!p)
+        return NULL;
     p += skip;
     const char *e = strchr(p, '/');
     size_t n = e ? (size_t)(e - p) : strlen(p);
-    if (n == 0) return NULL;
+    if (n == 0)
+        return NULL;
     char *r = xmalloc(n + 1);
     memcpy(r, p, n);
     r[n] = '\0';
@@ -160,14 +167,40 @@ char *path_component_after(const char *url, const char *comp) {
 
 /* ^[A-Za-z0-9._-]+$ */
 int is_simple_name(const char *s) {
-    if (!*s) return 0;
+    if (!*s)
+        return 0;
     for (; *s; s++) {
         char c = *s;
         int ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
                  (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
-        if (!ok) return 0;
+        if (!ok)
+            return 0;
     }
     return 1;
+}
+
+/* One or more is_simple_name segments joined by '/', with no empty segments and
+ * no "." or ".." — a safe relative path that cannot escape its base when
+ * appended to a URL (no leading '/', no "..", no embedded "//"). */
+int is_valid_path(const char *s) {
+    if (!*s)
+        return 0;
+    for (const char *seg = s;;) {
+        const char *slash = strchr(seg, '/');
+        size_t len = slash ? (size_t)(slash - seg) : strlen(seg);
+        if (len == 0)
+            return 0;
+        char *part = xmalloc(len + 1);
+        memcpy(part, seg, len);
+        part[len] = '\0';
+        int ok = is_simple_name(part) && strcmp(part, ".") != 0 && strcmp(part, "..") != 0;
+        free(part);
+        if (!ok)
+            return 0;
+        if (!slash)
+            return 1;
+        seg = slash + 1;
+    }
 }
 
 /* ======================================================================
@@ -178,7 +211,8 @@ int confirm(const char *prompt) {
     fputs(prompt, stdout);
     fflush(stdout);
     char line[256];
-    if (!fgets(line, sizeof line, stdin)) return 0;
+    if (!fgets(line, sizeof line, stdin))
+        return 0;
     size_t n = strlen(line);
     while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r' ||
                      line[n - 1] == ' '  || line[n - 1] == '\t'))
@@ -203,7 +237,10 @@ static void sb_ch(sbuf *s, char c) {
     s->p[s->len++] = c;
     s->p[s->len] = '\0';
 }
-static void sb_str(sbuf *s, const char *t) { for (; *t; t++) sb_ch(s, *t); }
+static void sb_str(sbuf *s, const char *t) {
+    for (; *t; t++)
+        sb_ch(s, *t);
+}
 
 /* Quote one argument per the Windows CommandLineToArgvW rules
  * (see "Everyone quotes command line arguments the wrong way"). */
@@ -212,19 +249,28 @@ static void argv_quote(sbuf *sb, const char *arg) {
     for (const char *p = arg; *p && !needs; p++)
         if (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\v' || *p == '"')
             needs = 1;
-    if (!needs) { sb_str(sb, arg); return; }
+    if (!needs) {
+        sb_str(sb, arg);
+        return;
+    }
     sb_ch(sb, '"');
     for (const char *p = arg;;) {
         unsigned nbs = 0;
-        while (*p == '\\') { nbs++; p++; }
+        while (*p == '\\') {
+            nbs++;
+            p++;
+        }
         if (*p == '\0') {
-            for (unsigned i = 0; i < 2 * nbs; i++) sb_ch(sb, '\\');
+            for (unsigned i = 0; i < 2 * nbs; i++)
+                sb_ch(sb, '\\');
             break;
         } else if (*p == '"') {
-            for (unsigned i = 0; i < 2 * nbs + 1; i++) sb_ch(sb, '\\');
+            for (unsigned i = 0; i < 2 * nbs + 1; i++)
+                sb_ch(sb, '\\');
             sb_ch(sb, '"');
         } else {
-            for (unsigned i = 0; i < nbs; i++) sb_ch(sb, '\\');
+            for (unsigned i = 0; i < nbs; i++)
+                sb_ch(sb, '\\');
             sb_ch(sb, *p);
         }
         p++;
@@ -235,7 +281,8 @@ static void argv_quote(sbuf *sb, const char *arg) {
 static char *build_cmdline(char *const argv[]) {
     sbuf sb = {0};
     for (int i = 0; argv[i]; i++) {
-        if (i) sb_ch(&sb, ' ');
+        if (i)
+            sb_ch(&sb, ' ');
         argv_quote(&sb, argv[i]);
     }
     return sb.p ? sb.p : xstrdup("");
@@ -250,7 +297,8 @@ static char *build_cmdline(char *const argv[]) {
  * command line's first token unchanged (e.g. when an explicit path is given). */
 static const char *resolve_prog(const char *prog) {
     static char full[1024];
-    if (strpbrk(prog, "\\/:")) return prog;          /* already a path */
+    if (strpbrk(prog, "\\/:"))
+        return prog;          /* already a path */
     DWORD n = SearchPathA(NULL, prog, ".exe", (DWORD)sizeof full, full, NULL);
     return (n > 0 && n < sizeof full) ? full : NULL;
 }
@@ -272,7 +320,8 @@ static int win_spawn(char *const argv[], int silence_out, int silence_err, char 
         nul = CreateFileA("NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                           &sa, OPEN_EXISTING, 0, NULL);
     if (capture) {
-        if (!CreatePipe(&rd, &wr, &sa, 0)) die("CreatePipe failed");
+        if (!CreatePipe(&rd, &wr, &sa, 0))
+            die("CreatePipe failed");
         SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);  /* keep read end private */
         si.hStdOutput = wr;
     } else if (silence_out && nul != INVALID_HANDLE_VALUE) {
@@ -286,18 +335,22 @@ static int win_spawn(char *const argv[], int silence_out, int silence_err, char 
     if (!CreateProcessA(app, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi))
         die("could not run '%s' (CreateProcess error %lu)",
             argv[0], (unsigned long)GetLastError());
-    if (wr) CloseHandle(wr);  /* parent never writes the pipe */
+    if (wr)
+        CloseHandle(wr);  /* parent never writes the pipe */
 
     if (capture) {
         sbuf sb = {0};
         char tmp[4096];
         DWORD got;
         while (ReadFile(rd, tmp, sizeof tmp, &got, NULL) && got > 0)
-            for (DWORD i = 0; i < got; i++) sb_ch(&sb, tmp[i]);
+            for (DWORD i = 0; i < got; i++)
+                sb_ch(&sb, tmp[i]);
         CloseHandle(rd);
         size_t len = sb.len;
-        while (len > 0 && (sb.p[len - 1] == '\n' || sb.p[len - 1] == '\r')) len--;
-        if (sb.p) sb.p[len] = '\0';
+        while (len > 0 && (sb.p[len - 1] == '\n' || sb.p[len - 1] == '\r'))
+            len--;
+        if (sb.p)
+            sb.p[len] = '\0';
         *capture = sb.p ? sb.p : xstrdup("");
     }
 
@@ -306,7 +359,8 @@ static int win_spawn(char *const argv[], int silence_out, int silence_err, char 
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hProcess);
     CloseHandle(pi.hThread);
-    if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+    if (nul != INVALID_HANDLE_VALUE)
+        CloseHandle(nul);
     free(cmd);
     return (int)code;
 }
@@ -321,14 +375,16 @@ int proc_succeeds(char *const argv[])            { return win_spawn(argv, 1, 1, 
 int proc_run_paged(char *const argv[]) { return proc_run(argv); }
 
 void utils_init(const char *progname) {
-    if (progname) g_prog = progname;
+    if (progname)
+        g_prog = progname;
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
 }
 
 char *current_dir(void) {
     char *b = _getcwd(NULL, 0);   /* MS extension: allocates the buffer */
-    if (!b) die("getcwd failed");
+    if (!b)
+        die("getcwd failed");
     return b;
 }
 
@@ -344,10 +400,12 @@ int is_dir(const char *path) {
  * No shell, so argv is passed straight to execvp — zero quoting concerns. */
 static int spawn_wait(char *const argv[], int silence_out, int silence_err, char **capture) {
     int fds[2] = { -1, -1 };
-    if (capture && pipe(fds) != 0) die("pipe failed");
+    if (capture && pipe(fds) != 0)
+        die("pipe failed");
 
     pid_t pid = fork();
-    if (pid < 0) die("fork failed");
+    if (pid < 0)
+        die("fork failed");
     if (pid == 0) {
         if (capture) {
             dup2(fds[1], STDOUT_FILENO);
@@ -357,8 +415,10 @@ static int spawn_wait(char *const argv[], int silence_out, int silence_err, char
         if (silence_out || silence_err) {
             int dn = open("/dev/null", O_WRONLY);
             if (dn >= 0) {
-                if (silence_out && !capture) dup2(dn, STDOUT_FILENO);
-                if (silence_err) dup2(dn, STDERR_FILENO);
+                if (silence_out && !capture)
+                    dup2(dn, STDOUT_FILENO);
+                if (silence_err)
+                    dup2(dn, STDERR_FILENO);
                 close(dn);
             }
         }
@@ -373,10 +433,14 @@ static int spawn_wait(char *const argv[], int silence_out, int silence_err, char
         ssize_t n;
         while ((n = read(fds[0], buf + len, cap - len)) > 0) {
             len += (size_t)n;
-            if (len == cap) { cap *= 2; buf = xrealloc(buf, cap); }
+            if (len == cap) {
+                cap *= 2;
+                buf = xrealloc(buf, cap);
+            }
         }
         close(fds[0]);
-        while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r')) len--;
+        while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r'))
+            len--;
         buf[len] = '\0';
         *capture = buf;
     }
@@ -393,13 +457,16 @@ int proc_succeeds(char *const argv[])            { return spawn_wait(argv, 1, 1,
 /* Page the command's stdout through `less -F -R -S` when stdout is a terminal,
  * exactly like the original Bash wrappers; otherwise run it directly. */
 int proc_run_paged(char *const argv[]) {
-    if (!isatty(STDOUT_FILENO)) return proc_run(argv);
+    if (!isatty(STDOUT_FILENO))
+        return proc_run(argv);
 
     int fds[2];
-    if (pipe(fds) != 0) die("pipe failed");
+    if (pipe(fds) != 0)
+        die("pipe failed");
 
     pid_t cmd = fork();
-    if (cmd < 0) die("fork failed");
+    if (cmd < 0)
+        die("fork failed");
     if (cmd == 0) {                       /* writer: the svn command */
         dup2(fds[1], STDOUT_FILENO);
         close(fds[0]);
@@ -409,7 +476,8 @@ int proc_run_paged(char *const argv[]) {
     }
 
     pid_t pager = fork();
-    if (pager < 0) die("fork failed");
+    if (pager < 0)
+        die("fork failed");
     if (pager == 0) {                     /* reader: the pager */
         dup2(fds[0], STDIN_FILENO);
         close(fds[0]);
@@ -430,14 +498,16 @@ int proc_run_paged(char *const argv[]) {
 }
 
 void utils_init(const char *progname) {
-    if (progname) g_prog = progname;   /* terminals are UTF-8 already */
+    if (progname)
+        g_prog = progname;   /* terminals are UTF-8 already */
 }
 
 char *current_dir(void) {
     size_t n = 4096;
     char *b = xmalloc(n);
     while (!getcwd(b, n)) {
-        if (errno != ERANGE) die("getcwd failed");
+        if (errno != ERANGE)
+            die("getcwd failed");
         n *= 2;
         b = xrealloc(b, n);
     }

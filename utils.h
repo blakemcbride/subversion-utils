@@ -40,6 +40,7 @@ char **str_split_lines(const char *s, int *n_out);   /* malloc'd array, trailing
 int   path_has_component(const char *url, const char *comp);   /* "comp" followed by '/' or end */
 char *path_component_after(const char *url, const char *comp); /* segment after "comp/" or NULL */
 int   is_simple_name(const char *s);                 /* ^[A-Za-z0-9._-]+$ */
+int   is_valid_path(const char *s);                  /* is_simple_name segments joined by '/'; no "." ".." or empty */
 
 /* ---- filesystem + console ---- */
 char *current_dir(void);             /* portable getcwd; returns malloc'd */

@@ -17,24 +17,26 @@ CC     = cl
 # /D_CRT_SECURE_NO_WARNINGS  quiet C4996 for standard C calls (e.g. strtok)
 CFLAGS = /nologo /O2 /W3 /MT /D_CRT_SECURE_NO_WARNINGS
 
-# Override on the command line, e.g.  nmake /f Makefile.msvc install BINDIR=C:\tools\bin
-BINDIR = C:\Program Files\svn-utils\bin
+# Install destination — required, no default. Set it on the command line, e.g.
+#   nmake /f Makefile.msvc install BINDIR=C:\tools\bin
+BINDIR =
 
-TOOLS = svn-branch.exe svn-diff.exe svn-is-clean.exe svn-list.exe \
-        svn-log.exe svn-new.exe svn-sync.exe svn-tag.exe
+TOOLS = svn-branch.exe svn-diff.exe svn-info.exe svn-is-clean.exe \
+        svn-log.exe svn-new.exe svn-sync.exe
 
-COMMON = utils.c utils.h
+COMMON = utils.c utils.h svncommon.c svncommon.h
 
 all: $(TOOLS)
 
-# Inference rule: build <name>.exe from <name>.c linked with utils.c.
+# Inference rule: build <name>.exe from <name>.c linked with utils.c + svncommon.c.
 .c.exe:
-	$(CC) $(CFLAGS) /Fe:$@ $*.c utils.c
+	$(CC) $(CFLAGS) /Fe:$@ $*.c utils.c svncommon.c
 
 # A change to the shared layer rebuilds every tool.
 $(TOOLS): $(COMMON)
 
 install: all
+	@if "$(BINDIR)"=="" (echo Set BINDIR, e.g. nmake /f Makefile.msvc install BINDIR=C:\tools\bin & exit /b 1)
 	@if not exist "$(BINDIR)" mkdir "$(BINDIR)"
 	copy /Y svn-*.exe "$(BINDIR)"
 

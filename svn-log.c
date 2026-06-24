@@ -14,7 +14,8 @@ int main(int argc, char **argv) {
     int k = 0;
     av[k++] = "svn";
     av[k++] = "log";
-    for (int i = 1; i < argc; i++) av[k++] = argv[i];
+    for (int i = 1; i < argc; i++)
+        av[k++] = argv[i];
     av[k] = NULL;
 
     return proc_run_paged(av);

@@ -1,62 +1,60 @@
 /*
- * svn-branch — branch / switch / merge / pull / diff helper for Subversion.
+ * svn-branch — branch / switch / merge / rename helper for Subversion.
  *
  * Cross-platform C, built on utils.[ch]. Note what is NOT in this file:
  * no #ifdef, no fork/CreateProcess, no /dev/null vs NUL, no regex, no manual
  * malloc/strcpy buffer juggling. All of that lives once in utils.c, so this
  * reads like the Bash original — plain orchestration of `svn`.
+ *
+ * Layout-agnostic: it makes no assumption about trunk/branches/tags. Every
+ * location is named by its path relative to the project root (the first path
+ * component under the repository root), exactly as the no-option listing
+ * prints it — e.g. "trunk", "branches/feature-x", "tags/v1.0", "vendor".
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "utils.h"
+#include "svncommon.h"
 
 static const char *USAGE =
-"svn-branch  —  branch / switch / merge / pull / diff helper for Subversion\n"
+"svn-branch  —  branch / switch / merge / rename helper for Subversion\n"
+"\n"
+"Targets are named by their path relative to the project root, exactly as the\n"
+"no-option listing prints them (e.g. trunk, branches/feature-x, tags/v1.0).\n"
 "\n"
 "Modes (choose one):\n"
-"  -c <branch>         create <branch> from current trunk/branch and switches to it\n"
-"  -s <branch>         switch working copy to <branch>\n"
-"  -m [target]         merge current branch → trunk (or → target branch)\n"
-"  -p [source]         pull trunk (or source branch) → current branch\n"
-"  -t                  switch working copy to trunk\n"
-"  -d <branch>         delete remote branch <branch> (prompts)\n"
-"  --diff A B          show a diff between refs A and B (each: trunk | branch)\n"
-"  (no option)         list trunk and branches\n"
+"  -c <path>           create <path> as a copy of the current location, then switch to it\n"
+"  -s <path>           switch working copy to <path>\n"
+"  -m <path>           merge <path> → current location\n"
+"  -d <path>           delete remote target <path> (prompts)\n"
+"  -r <old> <new>      rename or move target <old> to path <new>\n"
+"  (no option)         list every branch-like location in the project tree\n"
 "\n"
 "Other:\n"
 "  -h, --help          show this help\n";
 
-static int svn_exists(const char *url) {
-    char *av[] = { "svn", "info", (char *)url, NULL };
-    return proc_succeeds(av);
+/* Project root URL (repo root + first path component); set in main(). */
+static char *g_root_url;
+
+static char *target_to_url(const char *path) {
+    return str_join(g_root_url, path);
 }
 
-static void require_clean_wc(void) {
-    char *dirty;
-    char *av[] = { "svn", "status", NULL };
-    proc_capture(av, &dirty);
-    if (dirty[0]) {
-        fprintf(stderr, "Working copy is not clean; offending lines:\n%s\n", dirty);
-        die("Commit, revert, or ignore the above changes first.");
-    }
-}
-
-/* Set in main(), read by ref_to_url(). */
-static char *g_trunk_url, *g_branches_url;
-
-static char *ref_to_url(const char *ref) {
-    char *url = strcmp(ref, "trunk") == 0 ? g_trunk_url : str_join(g_branches_url, ref);
-    if (!svn_exists(url)) die("Ref '%s' not found at %s.", ref, url);
+/* Resolve a list-name path to its URL, dying if it does not exist. */
+static char *require_target(const char *path) {
+    char *url = target_to_url(path);
+    if (!svn_exists(url))
+        die("Target '%s' not found at %s.", path, url);
     return url;
 }
 
 int main(int argc, char **argv) {
     utils_init("svn-branch");
 
-    int create = 0, do_switch = 0, merge = 0, pull = 0, trunk = 0, del = 0, diff = 0;
-    const char *new_br = "", *switch_to = "", *merge_to = "", *pull_from = "", *del_br = "";
-    const char *diff_a = "", *diff_b = "";
+    int create = 0, do_switch = 0, merge = 0, del = 0, ren = 0;
+    const char *new_path = "", *switch_to = "", *merge_from = "", *del_path = "";
+    const char *ren_old = "", *ren_new = "";
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -65,228 +63,181 @@ int main(int argc, char **argv) {
             return 0;
         } else if (!strcmp(a, "-c")) {
             create = 1;
-            if (i + 1 >= argc) die("-c needs a branch name");
-            new_br = argv[++i];
+            if (i + 1 >= argc)
+                die("-c needs a target path");
+            new_path = argv[++i];
         } else if (!strcmp(a, "-s")) {
             do_switch = 1;
-            if (i + 1 >= argc) die("-s needs a branch name");
+            if (i + 1 >= argc)
+                die("-s needs a target path");
             switch_to = argv[++i];
         } else if (!strcmp(a, "-m")) {
             merge = 1;
-            if (i + 1 < argc && argv[i + 1][0] != '-') merge_to = argv[++i];
-        } else if (!strcmp(a, "-p")) {
-            pull = 1;
-            if (i + 1 < argc && argv[i + 1][0] != '-') pull_from = argv[++i];
-        } else if (!strcmp(a, "-t") || !strcmp(a, "--trunk")) {
-            trunk = 1;
+            if (i + 1 >= argc || argv[i + 1][0] == '-')
+                die("-m needs a source path");
+            merge_from = argv[++i];
         } else if (!strcmp(a, "-d")) {
             del = 1;
-            if (i + 1 >= argc) die("-d needs a branch name");
-            del_br = argv[++i];
-        } else if (!strcmp(a, "--diff")) {
-            diff = 1;
-            if (i + 2 >= argc) die("--diff needs two refs (trunk or branch names)");
-            diff_a = argv[++i];
-            diff_b = argv[++i];
+            if (i + 1 >= argc)
+                die("-d needs a target path");
+            del_path = argv[++i];
+        } else if (!strcmp(a, "-r")) {
+            ren = 1;
+            if (i + 2 >= argc)
+                die("-r needs an old path and a new path");
+            ren_old = argv[++i];
+            ren_new = argv[++i];
         } else {
             die("Unknown option '%s'.  See -h.", a);
         }
     }
 
-    if (create + do_switch + merge + pull + trunk + del + diff > 1)
-        die("Choose only one of -c, -s, -m, -p, -t, -d, or --diff.");
+    if (create + do_switch + merge + del + ren > 1)
+        die("Choose only one of -c, -s, -m, -d, or -r.");
 
-    /* ---- locate repo context ---- */
-    char *repo_root, *wc_url;
-    {
-        char *av[] = { "svn", "info", "--show-item", "repos-root-url", NULL };
-        if (proc_capture(av, &repo_root) != 0 || !repo_root[0])
-            die("Not an SVN working copy.");
-    }
-    {
-        char *av[] = { "svn", "info", "--show-item", "url", NULL };
-        if (proc_capture(av, &wc_url) != 0)
-            die("Unable to determine working-copy URL.");
-    }
-    char *wc_path = current_dir();
-
-    if (path_has_component(wc_url, "/trunk")) {
-        char *base = str_before(wc_url, "/trunk");
-        g_branches_url = str_fmt("%s/branches", base);
-        g_trunk_url    = str_fmt("%s/trunk", base);
-    } else if (path_has_component(wc_url, "/branches")) {
-        char *base = str_before(wc_url, "/branches/");
-        g_branches_url = str_fmt("%s/branches", base);
-        g_trunk_url    = str_fmt("%s/trunk", base);
-    } else {
-        g_branches_url = str_fmt("%s/branches", repo_root);
-        g_trunk_url    = str_fmt("%s/trunk", repo_root);
-    }
-
-    char *current_branch = path_component_after(wc_url, "/branches");
+    /* ---- locate repo context (project root + current location) ---- */
+    svn_ctx ctx;
+    svn_get_ctx(&ctx);
+    char *wc_path       = current_dir();
+    g_root_url          = ctx.root_url;
+    char *cur_url       = ctx.wc_url;            /* normalized working-copy URL */
+    const char *cur_rel = ctx.cur_rel;          /* current location relative to root */
 
     /* ---- dispatch ---- */
-    if (trunk) {
-        require_clean_wc();
-        if (path_has_component(wc_url, "/trunk")) {
-            printf("✅  Already on trunk.\n");
-        } else {
-            char *av[] = { "svn", "switch", g_trunk_url, wc_path, NULL };
-            if (proc_run(av)) die("svn switch failed.");
-            printf("✅  Now on trunk.\n");
-        }
-        return 0;
-    }
-
-    if (do_switch) {
-        char *dest = str_join(g_branches_url, switch_to);
-        if (!svn_exists(dest)) die("Branch '%s' does not exist.", switch_to);
-        require_clean_wc();
-        char *av[] = { "svn", "switch", dest, wc_path, NULL };
-        if (proc_run(av)) die("svn switch failed.");
-        printf("✅  Now on branch '%s'.\n", switch_to);
-        return 0;
-    }
-
     if (create) {
-        char *dest = str_join(g_branches_url, new_br);
-        if (svn_exists(dest)) die("Branch '%s' already exists.", new_br);
-        require_clean_wc();
+        if (!is_valid_path(new_path))
+            die("Invalid target path '%s'.", new_path);
+        char *dest = target_to_url(new_path);
+        if (svn_exists(dest))
+            die("Target '%s' already exists.", new_path);
+        svn_require_clean_wc();
         char *wc_rev;
         {
             char *av[] = { "svn", "info", "--show-item", "revision", wc_path, NULL };
             if (proc_capture(av, &wc_rev) != 0 || !wc_rev[0])
                 die("Unable to determine current working-copy revision.");
         }
-        char *msg = str_fmt("Create branch %s from r%s", new_br, wc_rev);
-        char *av[]  = { "svn", "copy", "-r", wc_rev, wc_url, dest, "-m", msg, NULL };
-        if (proc_run(av)) die("svn copy failed.");
+        char *msg = str_fmt("Create %s from r%s", new_path, wc_rev);
+        char *av[]  = { "svn", "copy", "--parents", "-r", wc_rev, cur_url, dest, "-m", msg, NULL };
+        if (proc_run(av))
+            die("svn copy failed.");
         char *av2[] = { "svn", "switch", dest, wc_path, NULL };
-        if (proc_run(av2)) die("svn switch failed.");
-        printf("✅  Created branch '%s' from r%s and switched to it.\n", new_br, wc_rev);
+        if (proc_run(av2))
+            die("svn switch failed.");
+        printf("✅  Created '%s' from r%s and switched to it.\n", new_path, wc_rev);
+        return 0;
+    }
+
+    if (do_switch) {
+        if (!is_valid_path(switch_to))
+            die("Invalid target path '%s'.", switch_to);
+        if (cur_rel[0] && !strcmp(cur_rel, switch_to)) {
+            printf("✅  Already on '%s'.\n", switch_to);
+            return 0;
+        }
+        char *dest = require_target(switch_to);
+        svn_require_clean_wc();
+        char *av[] = { "svn", "switch", dest, wc_path, NULL };
+        if (proc_run(av))
+            die("svn switch failed.");
+        printf("✅  Now on '%s'.\n", switch_to);
         return 0;
     }
 
     if (merge) {
-        if (!current_branch) die("You are on trunk; nothing to merge.");
-        require_clean_wc();
-        char *dest;
-        const char *target;
-        if (!merge_to[0]) {
-            dest = g_trunk_url;
-            target = "trunk";
-        } else {
-            dest = str_join(g_branches_url, merge_to);
-            target = str_fmt("branch '%s'", merge_to);
-            if (!svn_exists(dest)) die("Target %s does not exist.", target);
-        }
-        char *prompt = str_fmt("Merge current branch → %s? [y/N] ", target);
-        if (!confirm(prompt)) die("Aborted.");
-        char *av[]  = { "svn", "switch", dest, wc_path, NULL };
-        if (proc_run(av)) die("svn switch failed.");
-        char *av2[] = { "svn", "merge", wc_url, wc_path, NULL };
-        if (proc_run(av2)) die("svn merge failed.");
+        if (!is_valid_path(merge_from))
+            die("Invalid source path '%s'.", merge_from);
+        char *src = require_target(merge_from);
+        if (!strcmp(src, cur_url))
+            die("Source and destination are the same.");
+        svn_require_clean_wc();
+        char *prompt = str_fmt("Merge %s into current location? [y/N] ", merge_from);
+        if (!confirm(prompt))
+            die("Aborted.");
+        char *av[] = { "svn", "merge", src, wc_path, NULL };
+        if (proc_run(av))
+            die("svn merge failed.");
         printf("✅  Merge complete.  Review & commit.\n");
         return 0;
     }
 
-    if (pull) {
-        require_clean_wc();
-        char *src;
-        const char *label;
-        if (!pull_from[0]) {
-            src = g_trunk_url;
-            label = "trunk";
-        } else {
-            src = str_join(g_branches_url, pull_from);
-            label = str_fmt("branch '%s'", pull_from);
-            if (!svn_exists(src)) die("Source %s does not exist.", label);
-        }
-        if (strcmp(src, wc_url) == 0) die("Source and destination are the same.");
-        char *prompt = str_fmt("Pull %s into current branch? [y/N] ", label);
-        if (!confirm(prompt)) die("Aborted.");
-        char *av[] = { "svn", "merge", src, wc_path, NULL };
-        if (proc_run(av)) die("svn merge failed.");
-        printf("✅  Pull complete.  Review & commit.\n");
-        return 0;
-    }
-
     if (del) {
-        if (!is_simple_name(del_br)) die("Invalid branch name '%s'.", del_br);
-        if (!strcmp(del_br, "trunk")) die("Refusing to delete 'trunk'.");
-        char *dest = str_join(g_branches_url, del_br);
-        if (!svn_exists(dest)) die("Branch '%s' does not exist.", del_br);
-        if (current_branch && !strcmp(current_branch, del_br)) {
-            require_clean_wc();
-            printf("You are currently on branch '%s'.\n", del_br);
-            if (!confirm("Switch to trunk before deleting? [y/N] ")) die("Aborted.");
-            char *av[] = { "svn", "switch", g_trunk_url, wc_path, NULL };
-            if (proc_run(av)) die("svn switch to trunk failed.");
-            printf("🡒 Switched to trunk.\n");
+        if (!is_valid_path(del_path))
+            die("Invalid target path '%s'.", del_path);
+        if (cur_rel[0]) {
+            char *del_slash = str_fmt("%s/", del_path);
+            if (!strcmp(cur_rel, del_path) || str_has_prefix(cur_rel, del_slash))
+                die("Your working copy is at '%s', inside the target you're deleting; "
+                    "switch elsewhere first (svn-branch -s <path>).", cur_rel);
         }
-        char *prompt = str_fmt("Permanently delete remote branch '%s'? [y/N] ", del_br);
-        if (!confirm(prompt)) die("Aborted.");
-        char *msg = str_fmt("Delete branch %s", del_br);
+        char *dest = require_target(del_path);
+        char *prompt = str_fmt("Permanently delete remote target '%s'? [y/N] ", del_path);
+        if (!confirm(prompt))
+            die("Aborted.");
+        char *msg = str_fmt("Delete %s", del_path);
         char *av[] = { "svn", "delete", dest, "-m", msg, NULL };
-        if (proc_run(av)) die("svn delete failed.");
-        printf("✅  Deleted remote branch '%s'.\n", del_br);
+        if (proc_run(av))
+            die("svn delete failed.");
+        printf("✅  Deleted remote target '%s'.\n", del_path);
         return 0;
     }
 
-    if (diff) {
-        char *url_a = ref_to_url(diff_a);
-        char *url_b = ref_to_url(diff_b);
-        if (!strcmp(url_a, url_b)) {
-            printf("Both refs resolve to the same URL:\n  %s\nNothing to diff.\n", url_a);
-            return 0;
+    if (ren) {
+        if (!is_valid_path(ren_old))
+            die("Invalid old path '%s'.", ren_old);
+        if (!is_valid_path(ren_new))
+            die("Invalid new path '%s'.", ren_new);
+        if (!strcmp(ren_old, ren_new))
+            die("Old and new paths are the same.");
+
+        char *old_url = require_target(ren_old);
+        char *new_url = target_to_url(ren_new);
+        if (svn_exists(new_url))
+            die("Target '%s' already exists.", ren_new);
+
+        /* If the working copy is on or inside the path being moved, its old
+         * URL will vanish, so relocate it onto the new path afterward. */
+        const char *suffix = NULL;
+        if (cur_rel[0]) {
+            char *old_slash = str_fmt("%s/", ren_old);
+            if (!strcmp(cur_rel, ren_old))
+                suffix = "";
+            else if (str_has_prefix(cur_rel, old_slash))
+                suffix = cur_rel + strlen(ren_old);
         }
-        printf("🧾 Diff between '%s' and '%s':\n    %s\n    %s\n",
-               diff_a, diff_b, url_a, url_b);
-        char *av[] = { "svn", "diff", url_a, url_b, NULL };
-        if (proc_run(av)) die("svn diff failed.");
+        if (suffix)
+            svn_require_clean_wc();
+
+        char *prompt = str_fmt("Rename '%s' to '%s'? [y/N] ", ren_old, ren_new);
+        if (!confirm(prompt))
+            die("Aborted.");
+        char *msg = str_fmt("Rename %s to %s", ren_old, ren_new);
+        char *av[] = { "svn", "move", "--parents", old_url, new_url, "-m", msg, NULL };
+        if (proc_run(av))
+            die("svn move failed.");
+
+        if (suffix) {
+            char *here_url = target_to_url(str_fmt("%s%s", ren_new, suffix));
+            char *av2[] = { "svn", "switch", here_url, wc_path, NULL };
+            if (proc_run(av2))
+                die("svn switch failed.");
+        }
+        printf("✅  Renamed '%s' to '%s'.\n", ren_old, ren_new);
         return 0;
     }
 
     /* ---- list (default) ---- */
-    char *nu = xstrdup(wc_url);                  /* normalized: trailing slash trimmed */
-    {
-        size_t L = strlen(nu);
-        if (L > 0 && nu[L - 1] == '/') nu[L - 1] = '\0';
-    }
-    char *nt_slash = str_fmt("%s/", g_trunk_url);
-    char *nb_slash = str_fmt("%s/", g_branches_url);
+    char **targets = NULL;
+    int ntargets = 0;
+    svn_collect_targets(g_root_url, "", &targets, &ntargets);
 
-    const char *current_ref = NULL;
-    if (!strcmp(nu, g_trunk_url) || str_has_prefix(nu, nt_slash)) {
-        current_ref = "trunk";
-    } else if (str_has_prefix(nu, nb_slash)) {
-        const char *rest = nu + strlen(nb_slash);
-        const char *e = strchr(rest, '/');
-        size_t n = e ? (size_t)(e - rest) : strlen(rest);
-        char *seg = xmalloc(n + 1);
-        memcpy(seg, rest, n);
-        seg[n] = '\0';
-        current_ref = seg;
-    }
-
-    printf("Branches in %s:\n", g_branches_url);
-    fputs(current_ref && !strcmp(current_ref, "trunk") ? "trunk *\n" : "trunk\n", stdout);
-
-    char *ls_out;
-    {
-        char *av[] = { "svn", "ls", g_branches_url, NULL };
-        proc_capture(av, &ls_out);
-    }
-    int nlines;
-    char **lines = str_split_lines(ls_out, &nlines);
-    for (int i = 0; i < nlines; i++) {
-        char *name = lines[i];
-        size_t L = strlen(name);
-        while (L > 0 && (name[L - 1] == '/' || name[L - 1] == ' ' || name[L - 1] == '\t'))
-            name[--L] = '\0';
-        if (L == 0) continue;
-        if (current_ref && !strcmp(name, current_ref)) printf("%s *\n", name);
-        else                                           printf("%s\n", name);
+    if (ntargets == 0)
+        printf("  (none found)\n");
+    for (int i = 0; i < ntargets; i++) {
+        if (cur_rel[0] && !strcmp(targets[i], cur_rel))
+            printf("%s *\n", targets[i]);
+        else
+            printf("%s\n", targets[i]);
     }
     return 0;
 }
